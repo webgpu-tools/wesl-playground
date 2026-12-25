@@ -134,6 +134,7 @@ var<uniform> uniforms: Uniforms;
 
 export function initOptions(): Options {
   const defaultOptions: Options = {
+    version: 'latest',
     command: 'Compile',
     // compile args
     main: 'main',

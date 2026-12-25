@@ -32,7 +32,7 @@ export function Render(props: RenderProps) {
   let bindGroup: GPUBindGroup
   let frameHandle = 0
   const mouse = { x: 0, y: 0 }
-  let time = 0
+  let previousTime = 0
 
   const [message, setMessage] = createSignal('')
 
@@ -141,16 +141,16 @@ export function Render(props: RenderProps) {
     canvas.width = canvas.clientWidth
     canvas.height = canvas.clientHeight
 
-    const timestamp = performance.now() / 1000
+    const currentTime = performance.now() / 1000
     const bufferData = new Float32Array(8)
     const vp = canvas.getBoundingClientRect()
     bufferData[0] = vp.width
     bufferData[1] = vp.height
     bufferData[2] = mouse.x - vp.left
     bufferData[3] = mouse.y - vp.top
-    bufferData[4] = timestamp
-    bufferData[5] = timestamp - time
-    time - timestamp
+    bufferData[4] = currentTime
+    bufferData[5] = currentTime - previousTime
+    previousTime = currentTime
     device.queue.writeBuffer(uniformBuffer, 0, bufferData.buffer)
 
     render()
@@ -174,6 +174,7 @@ export function Render(props: RenderProps) {
     })
 
     await createPipeline(props.frag, props.entrypoint)
+    previousTime = performance.now() / 1000
     frame()
   })
 
@@ -191,7 +192,6 @@ export function Render(props: RenderProps) {
         setMessage('Updating shader…')
         clear()
         await createPipeline(props.frag, props.entrypoint)
-        time = performance.now()
       }
     }),
   )
