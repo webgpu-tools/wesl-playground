@@ -7,16 +7,8 @@ import {
   Show,
 } from 'solid-js'
 
-const vert = `
-  @vertex
-  fn main(@builtin(vertex_index) VertexIndex: u32) -> @builtin(position) vec4f {
-    var pos = array<vec2f, 6>(
-      vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0),
-      vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0)
-    );
-    return vec4f(pos[VertexIndex], 0.0, 1.0);
-  }
-`
+import { clearCanvas, compileShader, initGpu, type Uniforms } from './gpu'
+import { setup } from './host.js'
 
 export interface RenderProps {
   frag: string
@@ -27,9 +19,7 @@ export function Render(props: RenderProps) {
   let canvas!: HTMLCanvasElement
   let device: GPUDevice
   let context: GPUCanvasContext
-  let pipeline: GPURenderPipeline
-  let uniformBuffer: GPUBuffer
-  let bindGroup: GPUBindGroup
+  let drawFrame: (values: Uniforms) => void
   let frameHandle = 0
   const mouse = { x: 0, y: 0 }
   let previousTime = 0
@@ -37,104 +27,19 @@ export function Render(props: RenderProps) {
   const [message, setMessage] = createSignal('')
 
   async function createPipeline(frag: string, entrypoint: string) {
-    const code = frag
-    const fragModule = device.createShaderModule({ code })
-
     setMessage('')
-    const info = await fragModule.getCompilationInfo()
-    if (info.messages.some((m) => m.type === 'error')) {
-      const err = info.messages.map((m) => m.message).join('\n')
-      setMessage(err)
+
+    let fragModule: GPUShaderModule
+    try {
+      fragModule = await compileShader(device, frag)
+    } catch (e) {
+      setMessage((e as Error).message)
       return
     }
 
-    uniformBuffer = device.createBuffer({
-      label: 'uniforms buffer',
-      size: 32,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    })
-
-    const bindGroupLayout = device.createBindGroupLayout({
-      label: 'uniforms bind group layout',
-      entries: [
-        {
-          // uniforms
-          binding: 0,
-          visibility: GPUShaderStage.FRAGMENT,
-          buffer: { type: 'uniform' },
-        },
-      ],
-    })
-
-    bindGroup = device.createBindGroup({
-      label: 'uniforms bind group',
-      layout: bindGroupLayout,
-      entries: [
-        {
-          // uniforms
-          binding: 0,
-          resource: { buffer: uniformBuffer },
-        },
-      ],
-    })
-
-    const pipelineLayout = device.createPipelineLayout({
-      label: 'render pipeline layout',
-      bindGroupLayouts: [bindGroupLayout],
-    })
-
-    pipeline = device.createRenderPipeline({
-      label: 'render pipeline',
-      layout: pipelineLayout,
-      vertex: {
-        module: device.createShaderModule({ code: vert }),
-        entryPoint: 'main',
-      },
-      fragment: {
-        module: fragModule,
-        entryPoint: entrypoint,
-        targets: [{ format: navigator.gpu.getPreferredCanvasFormat() }],
-      },
-      primitive: { topology: 'triangle-list' },
-    })
+    drawFrame = setup(device, context, fragModule, entrypoint)
 
     setMessage('')
-  }
-
-  function render() {
-    const commandEncoder = device.createCommandEncoder()
-    const pass = commandEncoder.beginRenderPass({
-      colorAttachments: [
-        {
-          view: context.getCurrentTexture().createView(),
-          loadOp: 'clear',
-          storeOp: 'store',
-          clearValue: [0, 0, 0, 1],
-        },
-      ],
-    })
-    pass.setPipeline(pipeline)
-    pass.setBindGroup(0, bindGroup)
-    pass.draw(6)
-    pass.end()
-    device.queue.submit([commandEncoder.finish()])
-  }
-
-  function clear() {
-    const commandEncoder = device.createCommandEncoder()
-    const pass = commandEncoder.beginRenderPass({
-      colorAttachments: [
-        {
-          view: context.getCurrentTexture().createView(),
-          loadOp: 'clear',
-          storeOp: 'store',
-          clearValue: [0, 0, 0, 1],
-        },
-      ],
-    })
-
-    pass.end()
-    device.queue.submit([commandEncoder.finish()])
   }
 
   function frame() {
@@ -142,18 +47,15 @@ export function Render(props: RenderProps) {
     canvas.height = canvas.clientHeight
 
     const currentTime = performance.now() / 1000
-    const bufferData = new Float32Array(8)
     const vp = canvas.getBoundingClientRect()
-    bufferData[0] = vp.width
-    bufferData[1] = vp.height
-    bufferData[2] = mouse.x - vp.left
-    bufferData[3] = mouse.y - vp.top
-    bufferData[4] = currentTime
-    bufferData[5] = currentTime - previousTime
+    drawFrame({
+      size: [vp.width, vp.height],
+      mouse: [mouse.x - vp.left, mouse.y - vp.top],
+      time: currentTime,
+      delta: currentTime - previousTime,
+    })
     previousTime = currentTime
-    device.queue.writeBuffer(uniformBuffer, 0, bufferData.buffer)
 
-    render()
     frameHandle = requestAnimationFrame(frame)
   }
 
@@ -164,14 +66,7 @@ export function Render(props: RenderProps) {
 
     window.addEventListener('mousemove', onMouseMove)
 
-    const adapter = await navigator.gpu.requestAdapter()
-    device = await adapter!.requestDevice()
-    context = canvas.getContext('webgpu')!
-    context.configure({
-      device,
-      format: navigator.gpu.getPreferredCanvasFormat(),
-      alphaMode: 'premultiplied',
-    })
+    ;({ device, context } = await initGpu(canvas))
 
     await createPipeline(props.frag, props.entrypoint)
     previousTime = performance.now() / 1000
@@ -190,7 +85,7 @@ export function Render(props: RenderProps) {
         setMessage('Shader compilation error')
       } else {
         setMessage('Updating shader…')
-        clear()
+        clearCanvas(device, context)
         await createPipeline(props.frag, props.entrypoint)
       }
     }),
