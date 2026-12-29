@@ -1,10 +1,23 @@
+/*
+ * This is the host script: the JavaScript that runs your shaders on the GPU
+ * and draws each frame in the Rendered tab. By default, the GPU runs your
+ * `@fragment` function `main` for every pixel to choose its color.
+ *
+ * You can edit this script to:
+ *   - run a `@compute` shader to calculate values before drawing
+ *   - add storage buffers or textures to give your shaders more data
+ *   - use your own vertex shader
+ */
+
+// Useful host GPU helper functions. Source:
+// https://github.com/webgpu-tools/wesl-playground/blob/main/src/gpu.ts
 import {
   bindUniforms,
   createUniforms,
   createUniformsLayout,
   renderPass,
   writeUniforms,
-} from './gpu'
+} from 'gpu'
 
 // The vertex shader positions two triangles so they cover the entire canvas.
 const vertexShader = `
@@ -19,8 +32,9 @@ const vertexShader = `
 `
 
 /**
- * Sets up the GPU to draw with your fragment shader and returns a function
- * that draws one frame. `setup` runs again each time the shader changes.
+ * Prepare the GPU and return a function that draws one frame. You can make
+ * `setup` async. Whenever you edit the shader or this script, the preview
+ * starts fresh and runs `setup` again.
  *
  * @param device The GPU device that runs your shader.
  * @param context The canvas's drawing context.

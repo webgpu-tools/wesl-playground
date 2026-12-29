@@ -70,7 +70,12 @@ export interface TabProps {
   onclose?: (tab: number) => void
   creatable?: boolean
   oncreate?: () => void
+  // Label for an optional extra tab shown first. It can't be closed or renamed.
+  // Its index is FIXED_TAB, which onselect receives and selected uses.
+  fixedLabel?: string
 }
+
+export const FIXED_TAB = -1
 
 export const Tabs = (props_: TabProps) => {
   const props = mergeProps({ selected: 0 }, props_)
@@ -95,6 +100,17 @@ export const Tabs = (props_: TabProps) => {
 
   return (
     <div class="head tabs">
+      <Show when={props.fixedLabel}>
+        {(label) => (
+          <TabButton
+            name={label()}
+            selected={props.selected === FIXED_TAB}
+            onselect={onselect(() => FIXED_TAB)}
+            onedit={() => {}}
+            onclose={() => {}}
+          />
+        )}
+      </Show>
       <For each={props.labels}>
         {(label, i) => (
           <TabButton

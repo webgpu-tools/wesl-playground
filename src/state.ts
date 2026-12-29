@@ -39,6 +39,7 @@ export const schema = z.object({
   files: filesSchema,
   linker: z.string(),
   options: optionsSchema,
+  host: z.string(),
 })
 
 export const partialSchema = z
@@ -46,6 +47,7 @@ export const partialSchema = z
     files: filesSchema,
     linker: z.string(),
     options: optionsSchema.partial(),
+    host: z.string(),
   })
   .partial()
 

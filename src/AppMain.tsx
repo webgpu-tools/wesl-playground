@@ -21,6 +21,7 @@ import './app'
 import { DropButton } from './DropButton'
 import WeslLogo from './assets/logo/logo-horizontal-light.svg'
 import WeslLogoDark from './assets/logo/logo-horizontal-dark.svg'
+import defaultHost from './host.js?raw'
 import { sharedState, saveSharedState, clearSharedState } from './share'
 import { filesSchema, optionsSchema } from './state'
 import {
@@ -31,7 +32,7 @@ import {
   initOptions,
 } from './storage'
 import { OptionsForm } from './Options'
-import { Tabs } from './Tabs'
+import { FIXED_TAB, Tabs } from './Tabs'
 import { dark, ThemeButton } from './Theme'
 import { Editor } from './Editor'
 import monaco from './monaco'
@@ -49,11 +50,15 @@ const [options, setOptions] = createLocalStore(
   optionsSchema,
 )
 const [linker, setLinker] = createLocalSignal('linker', initLinker())
+const [host, setHost] = createLocalSignal('host', defaultHost)
 const [autorun, setAutorun] = createSignal(true)
 const [tab, setTab] = createSignal(0)
 const [rightTab, setRightTab] = createSignal(0)
 const [diagnostics, setDiagnostics] = createSignal<WeslRs.Diagnostic[]>([])
 const [output, setOutput] = createSignal('')
+// The host script is the JavaScript users can edit to control the preview.
+// Keep the last run's copy so each keystroke doesn't restart the preview.
+const [outputHost, setOutputHost] = createSignal(host())
 const [message, setMessage] = createSignal(DEFAULT_MESSAGE)
 
 // computed rather than effect: the tab models must exist before the editor renders.
@@ -79,13 +84,25 @@ createEffect(() => {
   if (outputModel.getValue() !== output()) outputModel.setValue(output())
 })
 
-const setSource = (source: string) =>
-  setFiles(tab(), { name: files[tab()].name, source })
+const hostModel = monaco.editor.createModel(
+  '',
+  'javascript',
+  monaco.Uri.file('/host.js'),
+)
+createEffect(() => {
+  if (hostModel.getValue() !== host()) hostModel.setValue(host())
+})
+
+const setSource = (source: string) => {
+  if (tab() === FIXED_TAB) setHost(source)
+  else setFiles(tab(), { name: files[tab()].name, source })
+}
 
 const trackState = () => {
   trackStore(options)
   trackStore(files)
   linker()
+  host()
 }
 
 // load state from url hash param
@@ -95,6 +112,7 @@ createEffect(() => {
     setFiles(state.files)
     setLinker(state.linker)
     setOptions(state.options)
+    setHost(state.host)
 
     // changing any of the `trackState` signals invalidates the shared state.
     const track = createReaction(clearSharedState)
@@ -181,11 +199,13 @@ async function run() {
     setOutput(e.source ?? '')
     setDiagnostics(e.diagnostics ?? [])
   }
+  setOutputHost(host())
 }
 
 function reset() {
   setFiles(initFiles())
   setOptions(initOptions())
+  setHost(defaultHost)
   setMessage(DEFAULT_MESSAGE)
   setOutput('')
   setTab(0)
@@ -196,6 +216,7 @@ async function share() {
     files: files,
     linker: linker(),
     options: options,
+    host: host(),
   }
   try {
     await saveSharedState(state)
@@ -267,10 +288,15 @@ const LeftPane = () => (
         editable
         onedit={renameFile}
         oncreate={newFile}
+        fixedLabel="host.js"
       />
       <Editor
-        model={files[tab()] && tabModel(files[tab()].name)}
-        diagnostics={diagnostics().filter((d) => d.file === files[tab()].name)}
+        model={
+          tab() === FIXED_TAB
+            ? hostModel
+            : files[tab()] && tabModel(files[tab()].name)
+        }
+        diagnostics={diagnostics().filter((d) => d.file === files[tab()]?.name)}
         onchange={setSource}
       />
     </div>
@@ -297,7 +323,7 @@ const RightPane = () => (
           />
         </Match>
         <Match when={rightTab() === 1}>
-          <Render frag={output()} entrypoint="main" />
+          <Render frag={output()} entrypoint="main" host={outputHost()} />
         </Match>
         <Match when={rightTab() === 2}>
           <PackageExplorer />

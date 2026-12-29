@@ -1,112 +1,77 @@
 import {
   createEffect,
+  createMemo,
   createSignal,
-  on,
   onCleanup,
-  onMount,
   Show,
 } from 'solid-js'
 
-import { clearCanvas, compileShader, initGpu, type Uniforms } from './gpu'
-import { setup } from './host.js'
+import frameHtml from './frame.html?raw'
+import gpuSource from './gpu.ts?js'
 
 export interface RenderProps {
   frag: string
   entrypoint: string
+  host: string
+}
+
+const moduleUrl = (source: string) =>
+  `data:text/javascript,${encodeURIComponent(source)}`
+
+/** Builds the Rendered tab's page from your host script and shader. */
+function framePage({ frag, entrypoint, host }: RenderProps) {
+  const shader = `
+    export const code = ${JSON.stringify(frag)}
+    export const entrypoint = ${JSON.stringify(entrypoint)}
+  `
+  const importMap = JSON.stringify({
+    imports: {
+      gpu: moduleUrl(gpuSource),
+      // Use `sourceURL` so errors identify your script as host.js.
+      host: moduleUrl(`${host}\n//# sourceURL=host.js`),
+      shader: moduleUrl(shader),
+    },
+  })
+  return frameHtml.replace('{{importMap}}', () => importMap)
 }
 
 export function Render(props: RenderProps) {
-  let canvas!: HTMLCanvasElement
-  let device: GPUDevice
-  let context: GPUCanvasContext
-  let drawFrame: (values: Uniforms) => void
-  let frameHandle = 0
-  const mouse = { x: 0, y: 0 }
-  let previousTime = 0
-
+  let iframe: HTMLIFrameElement | undefined
   const [message, setMessage] = createSignal('')
 
-  async function createPipeline(frag: string, entrypoint: string) {
-    setMessage('')
-
-    let fragModule: GPUShaderModule
-    try {
-      fragModule = await compileShader(device, frag)
-    } catch (e) {
-      setMessage((e as Error).message)
-      return
-    }
-
-    drawFrame = setup(device, context, fragModule, entrypoint)
-
-    setMessage('')
-  }
-
-  function frame() {
-    canvas.width = canvas.clientWidth
-    canvas.height = canvas.clientHeight
-
-    const currentTime = performance.now() / 1000
-    const vp = canvas.getBoundingClientRect()
-    drawFrame({
-      size: [vp.width, vp.height],
-      mouse: [mouse.x - vp.left, mouse.y - vp.top],
-      time: currentTime,
-      delta: currentTime - previousTime,
-    })
-    previousTime = currentTime
-
-    frameHandle = requestAnimationFrame(frame)
-  }
-
-  onMount(async () => {
-    if (!navigator.gpu) {
-      return
-    }
-
-    window.addEventListener('mousemove', onMouseMove)
-
-    ;({ device, context } = await initGpu(canvas))
-
-    await createPipeline(props.frag, props.entrypoint)
-    previousTime = performance.now() / 1000
-    frame()
-  })
-
-  createEffect(
-    on([() => props.frag, () => props.entrypoint], async () => {
-      if (device && props.frag) {
-      }
-      if (!navigator.gpu) {
-        setMessage('WebGPU is not supported in your navigator')
-      } else if (!device) {
-        setMessage('WebGPU is not initialized')
-      } else if (!props.frag) {
-        setMessage('Shader compilation error')
-      } else {
-        setMessage('Updating shader…')
-        clearCanvas(device, context)
-        await createPipeline(props.frag, props.entrypoint)
-      }
-    }),
+  const page = createMemo(() =>
+    navigator.gpu && props.frag ? framePage(props) : undefined,
   )
 
-  onCleanup(() => {
-    window.removeEventListener('mousemove', onMouseMove)
-    cancelAnimationFrame(frameHandle)
+  createEffect(() => {
+    if (!navigator.gpu) {
+      setMessage('WebGPU is not supported in your navigator')
+    } else if (!page()) {
+      setMessage('Shader compilation error')
+    } else {
+      setMessage('')
+    }
   })
 
-  function onMouseMove(e: MouseEvent) {
-    mouse.x = e.clientX
-    mouse.y = e.clientY
+  // Host scripts can send anything, so accept only text from the current preview
+  function onMessage(e: MessageEvent) {
+    if (e.source === iframe?.contentWindow && typeof e.data === 'string') {
+      setMessage(e.data)
+    }
   }
+  window.addEventListener('message', onMessage)
+  onCleanup(() => window.removeEventListener('message', onMessage))
 
   return (
     <div class="render">
       <Show when={message()}>
         <div class="error">{message()}</div>
       </Show>
-      <canvas ref={canvas} />
+      <Show when={page()} keyed>
+        {(html) => (
+          <iframe ref={iframe} sandbox="allow-scripts" srcdoc={html} />
+        )}
+      </Show>
     </div>
   )
 }
