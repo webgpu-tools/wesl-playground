@@ -45,6 +45,14 @@ export async function compileRs(files: Files, options: Options) {
   } catch (e) {
     console.error('[wesl-rs] compilation failure', e)
     const err = e as WeslRs.Error
+
+    // Turn HTML entities back into their original characters so that the error message are readable. 
+    err.message = err.message
+      ?.replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'")
+      .replaceAll('&amp;', '&')
     throw err
   }
 }
