@@ -1,0 +1,84 @@
+<!doctype html>
+<!-- The Rendered tab runs your host script here, isolated from the editor. -->
+<meta charset="utf-8" />
+<!-- This tag must come before any script to block external resources. -->
+<meta
+  http-equiv="Content-Security-Policy"
+  content="default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline'"
+/>
+<style>
+  body {
+    margin: 0;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    background-color: black;
+  }
+</style>
+<canvas></canvas>
+
+<script>
+  // Show only the first error for now.
+  // TODO: Show all errors, but include some machinery to limit crazy error cascades when it errors every frame
+  let failed = false
+  function report(message) {
+    if (!failed) parent.postMessage(String(message), '*')
+    failed = true
+  }
+
+  addEventListener('error', (e) => {
+    const inHost = e.filename === 'host.js'
+    report(inHost ? `${e.message} (host.js:${e.lineno})` : e.message)
+  })
+  addEventListener('unhandledrejection', (e) => {
+    report(e.reason?.message ?? e.reason)
+  })
+</script>
+
+<!-- Canvas.tsx maps each import name below to the code it loads. -->
+<script type="importmap">
+  {{importMap}}
+</script>
+
+<script type="module">
+  import { compileShader, initGpu } from 'gpu'
+  import { setup } from 'host'
+  import { code, entrypoint } from 'shader'
+
+  const canvas = document.querySelector('canvas')
+  const mouse = { x: 0, y: 0 }
+  addEventListener('mousemove', (e) => {
+    mouse.x = e.clientX
+    mouse.y = e.clientY
+  })
+
+  const { device, context } = await initGpu(canvas)
+  device.addEventListener('uncapturederror', (e) => report(e.error.message))
+
+  const shader = await compileShader(device, code)
+  const drawFrame = await setup(device, context, shader, entrypoint)
+
+  let previousTime = performance.now() / 1000
+  function frame() {
+    canvas.width = canvas.clientWidth
+    canvas.height = canvas.clientHeight
+
+    // The canvas can briefly have zero width or height. Drawing then would
+    // cause a GPU error.
+    if (canvas.width > 0 && canvas.height > 0) {
+      const currentTime = performance.now() / 1000
+      drawFrame({
+        size: [canvas.width, canvas.height],
+        mouse: [mouse.x, mouse.y],
+        time: currentTime,
+        delta: currentTime - previousTime,
+      })
+      previousTime = currentTime
+    }
+
+    requestAnimationFrame(frame)
+  }
+  frame()
+</script>

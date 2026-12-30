@@ -1,4 +1,5 @@
 import { createSignal, onCleanup, onMount } from 'solid-js'
+import defaultHost from './host.js?raw'
 import { filesSchema, partialSchema, schema, type State } from './state'
 import { getLocal, initFiles, initLinker, initOptions } from './storage'
 
@@ -12,6 +13,7 @@ function getCurrentState(): State {
     files: getLocal('files', initFiles(), filesSchema),
     linker: getLocal('linker', 'wesl-rs'),
     options: getLocal('options', initOptions()),
+    host: getLocal('host', defaultHost),
   }
   return state
 }
@@ -64,6 +66,7 @@ async function loadSharedState(hash: string): Promise<State> {
     options: Object.assign(initOptions(), partialState.options),
     files: partialState.files ?? initFiles(),
     linker: partialState.linker ?? initLinker(),
+    host: partialState.host ?? defaultHost,
   }
   console.debug('loaded hash', hash, state)
   return state

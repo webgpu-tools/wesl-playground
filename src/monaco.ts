@@ -1,8 +1,10 @@
 import * as monaco from 'monaco-editor'
 import editorWorker from 'monaco-editor/editor/editor.worker?worker'
+import tsWorker from 'monaco-editor/language/typescript/ts.worker?worker'
 
 self.MonacoEnvironment = {
-  getWorker: (_workerId, _label) => new editorWorker(),
+  getWorker: (_workerId, label) =>
+    label === 'javascript' ? new tsWorker() : new editorWorker(),
 }
 
 let showResource: (resource: monaco.Uri) => boolean = () => false
