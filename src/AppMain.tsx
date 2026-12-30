@@ -40,7 +40,11 @@ import { compile } from './wesl'
 import { Render } from './Canvas'
 import { PackageExplorer, openPackageFile } from './PackageExplorer'
 
-const DEFAULT_MESSAGE = `Visit <a href="https://wesl-lang.dev">wesl-lang.dev</a> to learn WESL.`
+const DEFAULT_MESSAGE = (
+  <span>
+    Visit <a href="https://wesl-lang.dev">wesl-lang.dev</a> to learn WESL.
+  </span>
+)
 
 const [files, setFiles] = createLocalStore('files', initFiles(), filesSchema)
 const [options, setOptions] = createLocalStore(
@@ -200,10 +204,13 @@ async function share() {
   try {
     await saveSharedState(state)
     const url = window.location.href
-    setMessage(`
-        <span>copy the URL below share this playground.</span>
+    setMessage(
+      <span>
+        copy the URL below to share this playground.
         <br />
-        <a href="${url}">${url}</a>`)
+        <a href={url}>{url}</a>
+      </span>,
+    )
     setOutput('')
   } catch (error) {
     console.error(error)
@@ -286,7 +293,7 @@ const RightPane = () => (
         onselect={setRightTab}
       />
       <div id="message" style={{ display: message() ? 'initial' : 'none' }}>
-        <pre innerHTML={message()}></pre>
+        <pre>{message()}</pre>
       </div>
       <Switch>
         <Match when={rightTab() === 0}>
